@@ -156,7 +156,7 @@ register_cell "barrel"
 			ui.msg("The barrel explodes.")
 			ui.play_sound('sfx/items/barlfire.wav',c)
 			self:explosion( c, RED, 1, 8, 16, 50, DAMAGE_FIRE)
-			for e in c:around_coords() do
+			for e in coord.around( c ) do
 				if self:get_cell_id(e) == 'barrel' then
 					player.flags[nfAffected] = true
 					cells['barrel'].OnAct(self,e)

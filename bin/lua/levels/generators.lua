@@ -254,7 +254,7 @@ function generator.place_blob( self, start, size, cell )
 		table.remove( visit, idx )
 		if self:around( n, cells ) == 8 then
 			self:set_cell( n, cell )
-			for c in n:cross_coords() do
+			for c in coord.cross( n ) do
 				if self:get_cell( c ) == floor_cell then
 					table.insert( visit, c:clone() )
 				end
@@ -310,21 +310,17 @@ function generator.cave_level( self, gen_type )
 	drunk( 50, math.random(100)+200, floor_cell )
 --	drunk( amount, step+20, fluid )
 
-	for c in level_area:shrinked()() do
-		if self:get_cell(c) == wall_cell and self:around( c, wall_cell ) < 4 then
-			self:set_cell( c, floor_cell )
-		end
-	end
+	generator.transform_around( self, { wall_cell }, floor_cell, { wall_cell }, 0, 3 )
 
 	for c in level_area:shrinked(2)() do
 		if self:get_cell(c) == floor_cell and self:cross_around( c, wall_cell ) > 2 then
-			for k in c:cross_coords() do
+			for k in coord.cross( c ) do
 				self:set_cell( k, marker )
 			end
 		end
 	end
 
-	self:transmute( marker, floor_cell )
+	self:transform( marker, floor_cell )
 
 	local bcount = math.random(10) + 10
 	for i = 1,bcount do
@@ -336,7 +332,7 @@ function generator.cave_level( self, gen_type )
 		generator.place_blob( self, start, count, marker )
 	end
 
-	self:transmute( marker, wall_cell )
+	self:transform( marker, wall_cell )
 
 	local inner_area = self:get_area():shrinked()
 	local count = 0
@@ -385,7 +381,7 @@ function generator.cave_level( self, gen_type )
 		generator.place_blob( self, start, count, fluid )
 	end
 
-	self:transmute( marker, floor_cell )
+	self:transform( marker, floor_cell )
 
 	generators[ gen_type ].OnPlaceItems( self )
 	generators[ gen_type ].OnPlaceMonsters( self )
