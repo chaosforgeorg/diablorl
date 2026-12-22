@@ -1,5 +1,9 @@
-0.5.x
-TODO: add SVN changes!
+0.6.0
+[add] new graphical mode and resolution options
+[add] MPQ auto-detection
+
+0.5.x [HISTORY HAS BEEN LOST HERE....]
+TODO: add SVN changes! (ed: he lost them)
 [mod] Linux console version uses ncurses
 [mod] path configuration for data, writeable and score files
 [mod] AlwaysName option, -name= command line option
