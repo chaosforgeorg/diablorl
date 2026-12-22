@@ -117,6 +117,14 @@ type TConfirmDialog = class( TIOLayer )
 protected
   FQuery    : AnsiString;
   FResult   : PDWord;
+  FNo, FYes : AnsiString;
+  FYesFirst : Boolean;
+  FWidth    : Integer;
+end;
+
+// Asks whether to use a detected Diablo MPQ.
+type TDetectedMPQDialog = class( TConfirmDialog )
+  constructor Create( const aPath : AnsiString; out aResult : DWord );
 end;
 
 type TGameMenu = class( TIOLayer )
@@ -129,7 +137,7 @@ end;
 
 implementation
 
-uses vutil, vtig, vtigio, rlglobal, rlui;
+uses StrUtils, vutil, vtig, vtigio, rlglobal, rlui;
 
 { TMenuScreen }
 
@@ -279,7 +287,7 @@ begin
   VTIG_Text( 'at the DiabloRL board to encourage further development!' );
   VTIG_Text( 'encourage further development!' );
   VTIG_Text( '' );
-  VTIG_Text( 'To enable sound and music, edit the {!config.lua} file.' );
+  VTIG_Text( 'To enable sound and music, use {!Settings}, {!Audio}.' );
   VTIG_Text( 'Press <{!' + UI.UIKey( VTIG_IE_CONFIRM ) + '}> to continue...' );
   VTIG_End;
   if VTIG_EventConfirm or VTIG_EventCancel then FFinished := True;
@@ -487,16 +495,26 @@ begin
   FResult   := @aResult;
   FResult^  := 0;
   FQuery    := aQuery;
+  FNo       := 'Cancel';
+  FYes      := 'Confirm';
+  FWidth    := 40;
 end;
 
 procedure TConfirmDialog.Update( aDTime : Integer; aActive : Boolean );
+  procedure Option( const aName : AnsiString; aValue : DWord );
+  begin
+    if not VTIG_Selectable( aName ) then Exit;
+    FResult^  := aValue;
+    FFinished := True;
+  end;
 begin
   VTIG_PushStyle( @TIGFramedWindowStyle );
-  VTIG_Begin( 'confirm_dialog', Point( 40, 10 ) );
+  VTIG_Begin( 'confirm_dialog', Point( FWidth, 10 ) );
   VTIG_Text( FQuery, LightGray );
   VTIG_Text( '' );
-  if VTIG_Selectable( 'Cancel' )  then begin FResult^ := 0; FFinished := True; end;
-  if VTIG_Selectable( 'Confirm' ) then begin FResult^ := 1; FFinished := True; end;
+  if FYesFirst then Option( FYes, 1 );
+  Option( FNo, 0 );
+  if not FYesFirst then Option( FYes, 1 );
   VTIG_End;
   VTIG_PopStyle;
   if VTIG_EventCancel then begin FResult^ := 0; FFinished := True; end;
@@ -505,6 +523,22 @@ end;
 function TConfirmDialog.IsModal : Boolean;
 begin
   Exit( True );
+end;
+
+{ TDetectedMPQDialog }
+
+constructor TDetectedMPQDialog.Create( const aPath : AnsiString; out aResult : DWord );
+const CPathSize = 60;
+var iPath : AnsiString;
+begin
+  iPath := aPath;
+  if Length( iPath ) > CPathSize then iPath := '...' + RightStr( iPath, CPathSize - 3 );
+  inherited Create( 'Original Diablo data found:'#10 + iPath + #10 +
+    'Use it for sound and music?', aResult );
+  FNo       := 'No';
+  FYes      := 'Yes';
+  FYesFirst := True;
+  FWidth    := 70;
 end;
 
 { TGameMenu }

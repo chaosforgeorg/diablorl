@@ -2,8 +2,11 @@
  DiabloRL 0.5.0 Version (Tristram to Hell)
 =============================================================================
 
-  If you want to enable sound and music, edit your config.lua and add the 
-path to your DIABDAT.MPQ file. 
+  Sound and music need DIABDAT.MPQ of the original Diablo. If it's found on
+first run you will be asked whether to use it. The game looks in its own
+folder, and in the GOG and Battle.net installations on Windows, or in the
+DevilutionX data folders on Linux and macOS. You can also detect it or set
+its path in Settings -> Audio.
 
   To run in raw console mode, use Settings -> Display or run with --console
 parameter.

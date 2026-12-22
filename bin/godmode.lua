@@ -1,6 +1,3 @@
-sound     = "NONE"
-mpq       = "e:\\Games\\Diablo\\DIABDAT.MPQ"
-
 godkey = {}
 godkey["V"] = function()
 	ui.msg( "Player name is "..player.name )

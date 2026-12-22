@@ -52,6 +52,7 @@ type
     procedure ShowSettings;
     procedure PostUpdate; override;
     procedure SetAudio( aAudio : TGameAudio );
+    procedure ConfigureAudio;
     function OnEvent( const aEvent : TIOEvent ) : Boolean; override;
     //Sound procedures wrapping
     procedure PlayMusic( const sID: ansistring );
@@ -59,8 +60,6 @@ type
     procedure PlaySound( const sID: ansistring );
     procedure PlayFootstep;
     procedure HaltSound();
-    procedure SetMusicVolume(Volume: byte);
-    procedure SetSoundVolume(Volume: byte);
     function GetTravelDestination( out aWhere : TCoord2D ) : Boolean;
     function YesNoDialog( const aQuery : AnsiString ) : Boolean;
     // Target prompt for the prepared player; True when a target is accepted.
@@ -403,8 +402,7 @@ begin
   FFontMultiplier := FConfiguration.GetInteger( 'font_multiplier' );
   ApplyDisplaySettings;
   FConfiguration.LoadBindings( GameBindings, UIBindings );
-  SetSoundVolume( FConfiguration.GetInteger( 'sound_volume' ) );
-  SetMusicVolume( FConfiguration.GetInteger( 'music_volume' ) );
+  ConfigureAudio;
 end;
 
 function TGameUI.GetPlayer : TPlayer;
@@ -502,8 +500,15 @@ end;
 procedure TGameUI.SetAudio( aAudio : TGameAudio );
 begin
   FAudio := aAudio;
-  SetSoundVolume( FConfiguration.GetInteger( 'sound_volume' ) );
-  SetMusicVolume( FConfiguration.GetInteger( 'music_volume' ) );
+  ConfigureAudio;
+end;
+
+procedure TGameUI.ConfigureAudio;
+begin
+  if FAudio = nil then Exit;
+  FAudio.SetSoundVolume( FConfiguration.GetInteger( 'sound_volume' ) );
+  FAudio.SetMusicVolume( FConfiguration.GetInteger( 'music_volume' ) );
+  FAudio.SetMPQ( FConfiguration.MPQPath );
 end;
 
 procedure TGameUI.PlayMusic( const sID : AnsiString );
@@ -530,16 +535,6 @@ end;
 procedure TGameUI.HaltSound;
 begin
   if FAudio <> nil then FAudio.HaltSound;
-end;
-
-procedure TGameUI.SetMusicVolume( Volume : Byte );
-begin
-  if FAudio <> nil then FAudio.SetMusicVolume( Volume );
-end;
-
-procedure TGameUI.SetSoundVolume( Volume : Byte );
-begin
-  if FAudio <> nil then FAudio.SetSoundVolume( Volume );
 end;
 
 function TGameUI.GetTravelDestination ( out aWhere : TCoord2D ) : Boolean;

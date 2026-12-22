@@ -26,7 +26,8 @@ type TGameSettingsApply = procedure of object;
        FEditError      : AnsiString;
        FApplyRequested : Boolean;
        FEnumOpen       : Boolean;
-       FStringBuffer   : array[0..31] of Char;
+       FStringBuffer   : array[0..259] of Char;
+       FStringSize     : Word;
        FOnApply        : TGameSettingsApply;
        FState          : TGameSettingsState;
        FCapture        : Boolean;
@@ -34,16 +35,30 @@ type TGameSettingsApply = procedure of object;
        FCaptureAction  : TBindingAction;
        FCaptureMessage : AnsiString;
        FError          : AnsiString;
+       // Offered in the child dialog that writes FDetectChoice; empty if none is open.
+       FDetectedMPQ    : AnsiString;
+       FDetectChoice   : DWord;
        procedure UpdateDisplayChoices;
        procedure SetState( aState : TGameSettingsState );
        function BindingCatalog : TBindingCatalog;
+       procedure BeginEdit( aEntry : TConfigurationEntry );
+       // Returns an error message, or an empty string if the text was accepted.
+       function AcceptEdit( aText : AnsiString ) : AnsiString;
+       procedure DetectMPQ;
        procedure ResetPage;
        procedure ApplySettings;
      end;
 
 implementation
 
-uses SysUtils, vutil, vtig, vtigio, vglconsole, rlbindings, rlui;
+uses SysUtils, StrUtils, vutil, vtig, vtigio, vglconsole, rlbindings, rlaudio, rlviews, rlui;
+
+const CNameSize = 32;
+      // Longest string that fits next to its name.
+      CFieldSize = 26;
+      CDetectDescription = 'Search for DIABDAT.MPQ in the game folder and in the '
+        {$IFDEF WINDOWS} + 'GOG and Battle.net installations of Diablo.'
+        {$ELSE} + 'DevilutionX data folders.' {$ENDIF};
 
 const CStates : array[ TGameSettingsState ] of record
         Title, Group : AnsiString;
@@ -66,7 +81,7 @@ const CStates : array[ TGameSettingsState ] of record
       end = (
         ( State: GSS_DISPLAY;  Name: 'Display'; Description: 'Fullscreen, font multiplier and native terminal settings.' ),
         ( State: GSS_GAME;     Name: 'Gameplay'; Description: 'Name, run delay and town reveal.' ),
-        ( State: GSS_AUDIO;    Name: 'Audio'; Description: 'Walking sound and sound/music volume.' ),
+        ( State: GSS_AUDIO;    Name: 'Audio'; Description: 'Diablo MPQ file, walking sound and sound/music volume.' ),
         ( State: GSS_INPUT;    Name: 'Input'; Description: 'Configure keyboard input.' ),
         ( State: GSS_UI;       Name: 'UI'; Description: 'Menu and dialog keys. Only unmodified keys are supported.' ),
         ( State: GSS_MOVEMENT; Name: 'Movement'; Description: 'Direction keys, waiting, Run and attack-in-place modifiers.' ),
@@ -129,6 +144,52 @@ begin
   end;
 end;
 
+procedure TGameSettingsView.BeginEdit( aEntry : TConfigurationEntry );
+var iValue : AnsiString;
+begin
+  FEditEntry  := aEntry;
+  FEditError  := '';
+  FStringSize := CNameSize;
+  if aEntry.ID = GAME_CONFIGURATION_MPQ_PATH then FStringSize := High( FStringBuffer );
+  if aEntry is TStringConfigurationEntry
+    then iValue := TStringConfigurationEntry( aEntry ).Value
+    else iValue := IntToStr( TIntegerConfigurationEntry( aEntry ).Value );
+  StrPLCopy( FStringBuffer, iValue, FStringSize - 1 );
+  VTIG_ResetInput( 'settings_string' );
+  UI.Driver.StartTextInput;
+  VTIG_EventClear;
+end;
+
+function TGameSettingsView.AcceptEdit( aText : AnsiString ) : AnsiString;
+var iEdited : Integer;
+begin
+  Result := '';
+  if FEditEntry is TIntegerConfigurationEntry then
+    with TIntegerConfigurationEntry( FEditEntry ) do
+    begin
+      if TryStrToInt( aText, iEdited ) and ( iEdited >= Min ) and ( iEdited <= Max )
+        then Value := iEdited
+        else Result := Format( 'Enter an integer from %d to %d.', [ Min, Max ] );
+      Exit;
+    end;
+  if FEditEntry.ID = GAME_CONFIGURATION_MPQ_PATH then
+  begin
+    // Windows Explorer copies paths in quotes.
+    aText := Trim( StringReplace( aText, '"', '', [rfReplaceAll] ) );
+    if SameText( aText, GAME_CONFIGURATION_MPQ_AUTO ) then aText := GAME_CONFIGURATION_MPQ_AUTO
+    else if aText <> '' then Result := TGameAudio.CheckMPQ( aText );
+  end;
+  if Result = '' then TStringConfigurationEntry( FEditEntry ).Value := aText;
+end;
+
+procedure TGameSettingsView.DetectMPQ;
+begin
+  FDetectedMPQ := TGameAudio.DetectMPQ;
+  if FDetectedMPQ = ''
+    then ReportError( 'Could not find DIABDAT.MPQ. Set its path in "Diablo MPQ file" instead.' )
+    else UI.PushLayer( TDetectedMPQDialog.Create( FDetectedMPQ, FDetectChoice ) );
+end;
+
 procedure TGameSettingsView.ResetPage;
 var iState : TGameSettingsState;
 begin
@@ -184,11 +245,11 @@ procedure TGameSettingsView.Update( aDTime : Integer; aActive : Boolean );
 var iGroup : TConfigurationGroup;
     iEntry, iHover : TConfigurationEntry;
     iCatalog : TBindingCatalog;
-    iIndex, iSub, iCount, iSelected, iEdited : Integer;
+    iIndex, iSub, iCount, iSelected : Integer;
     iKey : TIOKeyCode;
     iValue, iDescription, iBackLabel : AnsiString;
     iNext : TGameSettingsState;
-    iHasNext, iReset, iApply, iBack, iWasOpen : Boolean;
+    iHasNext, iDetect, iReset, iApply, iBack, iWasOpen : Boolean;
     procedure BeginWindow( const aTitle, aID : AnsiString );
     begin
       VTIG_PushStyle( @TIGFramedWindowStyle );
@@ -197,6 +258,14 @@ var iGroup : TConfigurationGroup;
     end;
 begin
   if not aActive then Exit;
+  if FDetectedMPQ <> '' then
+  begin
+    // The dialog has been answered.
+    if FDetectChoice = 0 then FDetectedMPQ := '';
+    FConfiguration.CastString( GAME_CONFIGURATION_MPQ_PATH ).Value := FDetectedMPQ;
+    FDetectedMPQ := '';
+    VTIG_EventClear;
+  end;
   if FError <> '' then
   begin
     BeginWindow( 'Settings Error', 'settings_error' );
@@ -209,17 +278,13 @@ begin
     BeginWindow( FEditEntry.Name, 'settings_string' );
       VTIG_Text( FEditEntry.Description );
       VTIG_Text( FEditError );
-      VTIG_Input( @FStringBuffer[0], SizeOf( FStringBuffer ) );
+      if FEditEntry.ID = GAME_CONFIGURATION_MPQ_PATH
+        then VTIG_Input( @FStringBuffer[0], FStringSize, [32..126] )
+        else VTIG_Input( @FStringBuffer[0], FStringSize );
       if FAcceptEdit then
       begin
         FAcceptEdit := False;
-        FEditError := '';
-        if FEditEntry is TStringConfigurationEntry then
-          TStringConfigurationEntry( FEditEntry ).Value := StrPas( @FStringBuffer[0] )
-        else with TIntegerConfigurationEntry( FEditEntry ) do
-          if TryStrToInt( StrPas( @FStringBuffer[0] ), iEdited ) and
-             ( iEdited >= Min ) and ( iEdited <= Max ) then Value := iEdited
-          else FEditError := Format( 'Enter an integer from %d to %d.', [ Min, Max ] );
+        FEditError := AcceptEdit( StrPas( @FStringBuffer[0] ) );
         if FEditError = '' then
         begin
           UI.Driver.StopTextInput;
@@ -249,6 +314,7 @@ begin
     Exit;
   end;
 
+  iDetect := False;
   iApply := False;
   iBack := False;
   iGroup := nil;
@@ -291,19 +357,15 @@ begin
               else if ( iEntry is TStringConfigurationEntry ) or
                 ( ( iEntry is TIntegerConfigurationEntry ) and
                   ( Length( TIntegerConfigurationEntry( iEntry ).Names ) = 0 ) ) then
-              begin
-                FEditEntry := iEntry;
-                FEditError := '';
-                if iEntry is TStringConfigurationEntry then
-                  iValue := TStringConfigurationEntry( iEntry ).Value
-                else iValue := IntToStr( TIntegerConfigurationEntry( iEntry ).Value );
-                StrPLCopy( FStringBuffer, iValue, High( FStringBuffer ) );
-                UI.Driver.StartTextInput;
-                VTIG_EventClear;
-              end;
+                BeginEdit( iEntry );
             end;
             Inc( iCount );
           end;
+        if FState = GSS_AUDIO then
+        begin
+          iDetect := VTIG_Selectable( 'Detect Diablo MPQ file' );
+          Inc( iCount );
+        end;
         iReset := VTIG_Selectable( 'Reset to defaults' );
         iApply := VTIG_Selectable( 'Apply settings' ) or iApply;
         if FState = GSS_GENERAL
@@ -336,7 +398,13 @@ begin
                 end
                 else VTIG_IntInput( Access, iIndex = iSelected, Min, Max, Step )
             else if iEntry is TStringConfigurationEntry then
-              VTIG_InputField( TStringConfigurationEntry( iEntry ).Value );
+            begin
+              iValue := TStringConfigurationEntry( iEntry ).Value;
+              if iValue = '' then iValue := 'None';
+              if Length( iValue ) > CFieldSize then
+                iValue := '...' + RightStr( iValue, CFieldSize - 3 );
+              VTIG_InputField( iValue );
+            end;
             if iIndex = iSelected then iHover := iEntry;
             Inc( iIndex );
           end;
@@ -353,7 +421,9 @@ begin
           Inc( iIndex );
         end;
     end
-    else if iHover <> nil then iDescription := iHover.Description;
+    else if iHover <> nil then iDescription := iHover.Description
+    else if ( FState = GSS_AUDIO ) and ( iSelected = iCount - 1 ) then
+      iDescription := CDetectDescription;
     if iSelected = iCount then
       if FState = GSS_GENERAL then iDescription := 'Reset all settings to defaults.'
       else if FState = GSS_INPUT then iDescription := 'Reset all input bindings to defaults.'
@@ -374,6 +444,7 @@ begin
     UI.UIKey( VTIG_IE_CANCEL ) + ': ' + iBackLabel );
 
   if iHasNext then begin SetState( iNext ); VTIG_EventClear; end;
+  if iDetect then DetectMPQ;
   if iReset then ResetPage;
   if iApply then FApplyRequested := True
   else if iBack or VTIG_EventCancel then

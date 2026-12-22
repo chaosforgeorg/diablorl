@@ -10,6 +10,8 @@ type TGameRuntime = class( TRLRuntime )
     FSession     : TGameSession;
     FPersistence : TPersistence;
     FAudio       : TGameAudio;
+    // Until answered, offers the original Diablo data found on this computer.
+    procedure DetectAudio;
   protected
     function CreateIO : TIORL; override;
     function CreateLua : TLua; override;
@@ -66,8 +68,7 @@ begin
   Result := True;
   iConfiguration := TGameConfiguration( Configuration );
   FPersistence := TPersistence.Create( Paths.ScorePath );
-  if iConfiguration.LuaConfig.Configure( 'sound', 'NONE' ) <> 'NONE' then
-    FAudio := TGameAudio.Create( iConfiguration.LuaConfig, IO.VisualRNG, iConfiguration.SoundPath );
+  FAudio := TGameAudio.Create( iConfiguration.SoundPath );
   TGameUI( IO ).SetAudio( FAudio );
 end;
 
@@ -82,6 +83,23 @@ begin
   if GodMode then RegisterDebugConsole( VKEY_F1 );
 end;
 
+procedure TGameRuntime.DetectAudio;
+var iConfiguration : TGameConfiguration;
+    iPath          : AnsiString;
+    iChoice        : DWord;
+begin
+  iConfiguration := TGameConfiguration( Configuration );
+  if not iConfiguration.MPQAutomatic then Exit;
+  iPath := TGameAudio.DetectMPQ;
+  if iPath = '' then Exit;
+  IO.RunLayer( TDetectedMPQDialog.Create( iPath, iChoice ) );
+  if iChoice = 0 then iPath := '';
+  iConfiguration.CastString( GAME_CONFIGURATION_MPQ_PATH ).Value := iPath;
+  TGameUI( IO ).ConfigureAudio;
+  if not iConfiguration.WriteSettings then
+    Log( 'Could not save the detected MPQ path.' );
+end;
+
 function TGameRuntime.RunGame : TVRunResult;
 var iChoice : TGameMenuResult;
     iUI     : TGameUI;
@@ -90,6 +108,7 @@ begin
   iUI := TGameUI( IO );
   try
     iUI.HideCursor;
+    DetectAudio;
     iUI.PlayMusic( 'music/dintro.wav' );
     iUI.RunLayer( TIntroScreen.Create );
     repeat

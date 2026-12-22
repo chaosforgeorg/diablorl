@@ -7,6 +7,9 @@ uses vbindings, vioevent, viotypes, vconfiguration, rlconfig, rlbindings;
 const GAME_CONFIGURATION_GROUP_DISPLAY  = 'display';
       GAME_CONFIGURATION_GROUP_GAMEPLAY = 'gameplay';
       GAME_CONFIGURATION_GROUP_AUDIO    = 'audio';
+      GAME_CONFIGURATION_MPQ_PATH       = 'mpq_path';
+      // Value of mpq_path until the player accepts or rejects a detected file.
+      GAME_CONFIGURATION_MPQ_AUTO       = 'AUTO';
 
 // Command-line choices; each reader asks the configuration through the answers below.
 type TGameLaunchOptions = record
@@ -20,6 +23,9 @@ type TGameConfiguration = class( TConfigurationManager )
   constructor Create( const aConfigurationPath, aSettingsPath, aGodModeFile : AnsiString );
   function GraphicsMode : Boolean;
   function FixedPlayerName : AnsiString;
+  // The MPQ to use, empty if there is none or it is yet to be detected.
+  function MPQPath : AnsiString;
+  function MPQAutomatic : Boolean;
   procedure LoadBindings( aGame, aUI : TBindingContext );
   procedure ResetValues;
   procedure ResetGroup( const aGroupID : AnsiString );
@@ -83,6 +89,8 @@ begin
     .SetDescription( 'Leave empty to ask for a name. Applies to the next character; --name overrides it.' );
 
   iGroup := AddGroup( GAME_CONFIGURATION_GROUP_AUDIO );
+  iGroup.AddString( GAME_CONFIGURATION_MPQ_PATH, GAME_CONFIGURATION_MPQ_AUTO ).SetName( 'Diablo MPQ file' )
+    .SetDescription( 'Full path to DIABDAT.MPQ of the original Diablo, needed for sound and music. AUTO searches for it when the game starts, empty disables audio. Ctrl+V pastes a path.' );
   iGroup.AddToggle( 'walk_sound', True ).SetName( 'Walking sound' )
     .SetDescription( 'Play footsteps while moving.' );
   iGroup.AddInteger( 'sound_volume', 100 ).SetRange( 0, 100, 5 ).SetName( 'Sound volume' )
@@ -130,6 +138,17 @@ function TGameConfiguration.FixedPlayerName : AnsiString;
 begin
   if FLaunch.HasName then Exit( FLaunch.Name );
   Result := GetString( 'always_name' );
+end;
+
+function TGameConfiguration.MPQPath : AnsiString;
+begin
+  if MPQAutomatic then Exit( '' );
+  Result := GetString( GAME_CONFIGURATION_MPQ_PATH );
+end;
+
+function TGameConfiguration.MPQAutomatic : Boolean;
+begin
+  Result := SameText( GetString( GAME_CONFIGURATION_MPQ_PATH ), GAME_CONFIGURATION_MPQ_AUTO );
 end;
 
 procedure TGameConfiguration.LoadBindings( aGame, aUI : TBindingContext );
