@@ -2,19 +2,19 @@
 unit rlaudio;
 interface
 
-uses Classes, Contnrs, vsound, vrandom, vutil, vrltools, rlconfig;
+uses Classes, vsound, vstorm, vrandom, vutil, vrltools, rlconfig;
 
-// Owns the audio backend, its source streams and the original Diablo MPQ.
-// Source streams outlive backend playback and close before the archive.
+// Owns the audio backend and the original Diablo MPQ. The backend copies the
+// registered data, so source streams are freed right after registration.
 type TGameAudio = class
   private
     FSound      : TSound;
-    FStreams    : TObjectList;
-    FMPQHandle  : THandle;
+    FMPQ        : TStormArchive;
     FSoundPath  : AnsiString;
     FLastMVolume : Byte;
     FLastMusic  : AnsiString;
     function ReadFromMPQ( const aFileName : AnsiString ) : TStream;
+    function LoadSample( const aID : AnsiString ) : Boolean;
   public
     constructor Create( aConfig : TGameConfig; aVisualRNG : TRNG;
       const aSoundPath : AnsiString );
@@ -30,25 +30,26 @@ end;
 
 implementation
 
-uses SysUtils, vstormlibrary, vfmodsound, vsdlsound, vmath, vdebug;
+uses SysUtils, vfmodsound, vsdlsound, vmath, vdebug;
 
 constructor TGameAudio.Create( aConfig : TGameConfig; aVisualRNG : TRNG;
   const aSoundPath : AnsiString );
 var iSound : AnsiString;
     iMPQ : AnsiString;
-    iMPQPath : TStormPath;
 begin
   inherited Create;
   FSoundPath := aSoundPath;
   iSound := aConfig.Configure( 'sound', 'NONE' );
   if iSound = 'NONE' then Exit;
-  FStreams := TObjectList.Create( True );
-  Log( LOGINFO, 'Sound mode requested, loading StormLib...' );
-  LoadStorm;
   iMPQ := aConfig.Configure( 'mpq', 'DIABDAT.MPQ' );
-  iMPQPath := TStormPath( iMPQ );
-  if not SFileOpenArchive( PStormPath( iMPQPath ), 0, STREAM_FLAG_READ_ONLY, @FMPQHandle ) then
-    Log( LOGERROR, 'Failed to open MPQ "%s" (error %d)!', [ iMPQ, GetLastOSError ] );
+  Log( LOGINFO, 'Sound mode requested, opening MPQ "%s"...', [ iMPQ ] );
+  // Sound files in the sound path still work without the archive.
+  try
+    FMPQ := TStormArchive.Create( iMPQ );
+  except
+    on e : Exception do
+      Log( LOGERROR, 'Failed to open MPQ "%s" : %s', [ iMPQ, e.Message ] );
+  end;
   if iSound = 'DEFAULT' then iSound := 'FMOD';
   if iSound = 'FMOD' then
     FSound := TFMODSound.Create
@@ -64,8 +65,7 @@ begin
     FSound.Silence;
   end;
   FreeAndNil( FSound );
-  FreeAndNil( FStreams );
-  if FMPQHandle <> 0 then SFileCloseArchive( FMPQHandle );
+  FreeAndNil( FMPQ );
   inherited Destroy;
 end;
 
@@ -85,33 +85,45 @@ begin
   else
   begin
     iStream := ReadFromMPQ( aID );
-    if iStream <> nil
-      then FSound.RegisterMusic( iStream, iStream.Size, aID, '.wav' )
-      else Exit;
+    if iStream = nil then Exit;
+    try
+      FSound.RegisterMusic( iStream, iStream.Size, aID, '.wav' );
+    finally
+      iStream.Free;
+    end;
   end;
   FLastMusic := aID;
   FSound.PlayMusic(aID);
 end;
 
+function TGameAudio.LoadSample( const aID : AnsiString ) : Boolean;
+var iStream : TStream;
+begin
+  if FSound.SampleExists( aID ) then Exit( True );
+  if FileExists( FSoundPath + aID ) then
+  begin
+    FSound.RegisterSample( FSoundPath + aID, aID );
+    Exit( True );
+  end;
+  iStream := ReadFromMPQ( aID );
+  if iStream = nil then Exit( False );
+  try
+    FSound.RegisterSample( iStream, iStream.Size, aID );
+  finally
+    iStream.Free;
+  end;
+  Exit( True );
+end;
+
 procedure TGameAudio.PlaySound( const aID : AnsiString; aSource, aListener : TCoord2D );
 const MAXDISTANCE = 15;
-var iStream   : TStream;
-    iVolume   : Integer;
+var iVolume   : Integer;
     iDistance : Integer;
     iDelta    : Integer;
     iPan      : Integer;
 begin
   if FSound = nil then Exit;
-  if not FSound.SampleExists(aID) then
-  if FileExists( FSoundPath + aID ) then
-    FSound.RegisterSample( FSoundPath + aID, aID )
-  else
-  begin
-    iStream := ReadFromMPQ( aID );
-    if iStream <> nil
-      then FSound.RegisterSample( iStream, iStream.Size, aID )
-      else Exit;
-  end;
+  if not LoadSample( aID ) then Exit;
   iDistance := Clamp( Distance( aListener, aSource ) - 1, 0, MAXDISTANCE );
   iVolume := 32 + Round( ( ( MAXDISTANCE - iDistance ) * 96 ) / MAXDISTANCE );
   iDelta  := aSource.x - aListener.x;
@@ -121,19 +133,9 @@ begin
 end;
 
 procedure TGameAudio.PlaySound( const aID : AnsiString );
-var iStream : TStream;
 begin
   if FSound = nil then Exit;
-  if not FSound.SampleExists(aID) then
-  if FileExists( FSoundPath + aID ) then
-    FSound.RegisterSample( FSoundPath + aID, aID )
-  else
-  begin
-    iStream := ReadFromMPQ( aID );
-    if iStream <> nil
-      then FSound.RegisterSample( iStream, iStream.Size, aID )
-      else Exit;
-  end;
+  if not LoadSample( aID ) then Exit;
   FSound.PlaySample(aID);
 end;
 
@@ -159,68 +161,20 @@ begin
   FSound.SetSoundVolume(aVolume);
 end;
 
-type
-
-{ TMPQStream }
-
- TMPQStream = class( TStream )
-private
-  FHandle : THandle;
-  FSize   : Int64;
-protected
-  function  GetSize: Int64; override;
-public
-  constructor Create( aHandle : THandle );
-  function Read( var aBuffer; aCount : LongInt ) : LongInt; override;
-  function Seek( const aOffset : Int64; aOrigin : TSeekOrigin ) : Int64; override;
-  destructor Destroy; override;
-end;
-
-{ TMPQStream }
-
-function TMPQStream.GetSize: Int64;
-begin
-  Result := FSize;
-end;
-
-constructor TMPQStream.Create( aHandle : THandle );
-begin
-  FHandle := aHandle;
-  FSize   := SFileGetFileSize(AHandle,nil);
-end;
-
-function TMPQStream.Read( var aBuffer; aCount : LongInt ) : LongInt;
-var iBytesRead : Cardinal;
-begin
-  SFileReadFile(FHandle, @aBuffer, aCount, @iBytesRead, nil);
-  Result:=iBytesRead;
-end;
-
-function TMPQStream.Seek( const aOffset : Int64; aOrigin : TSeekOrigin ) : Int64;
-begin
-  raise EStreamError.CreateFmt('Seek not implemented',[ClassName]);
-  Seek := 0;
-end;
-
-destructor TMPQStream.Destroy;
-begin
-  SFileCloseFile( FHandle );
-  inherited Destroy;
-end;
-
 function TGameAudio.ReadFromMPQ( const aFileName : AnsiString ) : TStream;
-var iHandle   : THandle;
-    iFileName : AnsiString;
 begin
-  // Game sound IDs use forward slashes; names inside the MPQ use backslashes.
-  iFileName := StringReplace( aFileName, '/', '\', [rfReplaceAll] );
-  if not SFileOpenFileEx( FMPQHandle, PChar( iFileName ), 0, @iHandle ) then
-  begin
-    Log('Sound file "'+aFileName+'" not found!');
-    Exit( nil );
+  Result := nil;
+  if FMPQ <> nil then
+  try
+    Result := FMPQ.OpenFile( aFileName );
+  except
+    on e : Exception do
+    begin
+      Log( LOGERROR, 'Failed to read sound file "%s" : %s', [ aFileName, e.Message ] );
+      Exit( nil );
+    end;
   end;
-  Result := TMPQStream.Create( iHandle );
-  FStreams.Add( Result );
+  if Result = nil then Log( 'Sound file "'+aFileName+'" not found!' );
 end;
 
 end.

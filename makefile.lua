@@ -34,7 +34,7 @@ makefile = {
 	publish = {
 		exec = { "rl" },
 		os = {
-			WINDOWS = { "lua5.1.dll", "SDL3.dll", "StormLib64.dll", "fmod64.dll" },
+			WINDOWS = { "lua5.1.dll", "SDL3.dll", "fmod64.dll" },
 			LINUX   = {  },
 			MACOSX  = {  },
 		},
@@ -85,7 +85,6 @@ makefile = {
 		app_fworks = {
 			"Frameworks/SDL3.framework",
 			"Frameworks/libfmod.dylib",
-			"Frameworks/StormLib.dylib",
 		},
 	}
 }
