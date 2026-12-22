@@ -1581,7 +1581,7 @@ register_npc( "golem", "npc" )
 	spdatk = 60,
 	spdhit = 0,
 	corpse = "corpse",
-	sound  = "monsters/golem/golem",
+	sound  = "monsters/golem/golm",
 	expvalue = 0,
 
 	OnDrop = function() end,

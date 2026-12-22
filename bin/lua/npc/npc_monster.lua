@@ -1305,7 +1305,7 @@ core.register_blueprint ( "gargoyle", "npc" )
 	spdhit   = 50,
 	spdatk   = 70,
 	spdmov   = 70,
-	sound    = "monsters/gargoyle/gargoyle",
+	sound    = "monsters/gargoyle/gargo",
 	resmagic     = 100
 }
 
@@ -1826,7 +1826,7 @@ core.register_blueprint ( "succubus", "npc" )
 	spdmov   = 40,
 	spdatk   = 80,
 	spdhit   = 35,
-	sound    = "monsters/succ/succ",
+	sound    = "monsters/succ/scbs",
 }
 
 register_npc ( "succubus", "succubus" )
@@ -1914,7 +1914,7 @@ core.register_blueprint ( "knight", "npc" )
 	spdmov   = 40,
 	spdatk   = 80,
 	spdhit   = 20,
-	sound    = "monsters/dark/dark",
+	sound    = "monsters/black/black",
 }
 
 register_npc ( "black_knight", "knight" )

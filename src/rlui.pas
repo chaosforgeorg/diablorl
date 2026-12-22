@@ -341,6 +341,8 @@ procedure TGameUI.Update( aMSec : DWord );
 begin
   FAnimTime := Driver.GetMs;
   inherited Update( aMSec );
+  // FMOD starts queued sounds and frees finished channels only when updated.
+  if FAudio <> nil then FAudio.Update;
   // Restore Look after VTIG releases the string-entry cursor.
   if (FTargetMode = TM_LOOK) and not IsModal then ShowCursor;
 end;

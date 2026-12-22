@@ -19,6 +19,7 @@ type TGameAudio = class
     constructor Create( aConfig : TGameConfig; aVisualRNG : TRNG;
       const aSoundPath : AnsiString );
     destructor Destroy; override;
+    procedure Update;
     procedure PlayMusic( const aID : AnsiString );
     procedure PlaySound( const aID : AnsiString; aSource, aListener : TCoord2D );
     procedure PlaySound( const aID : AnsiString );
@@ -35,6 +36,7 @@ constructor TGameAudio.Create( aConfig : TGameConfig; aVisualRNG : TRNG;
   const aSoundPath : AnsiString );
 var iSound : AnsiString;
     iMPQ : AnsiString;
+    iMPQPath : TStormPath;
 begin
   inherited Create;
   FSoundPath := aSoundPath;
@@ -44,8 +46,9 @@ begin
   Log( LOGINFO, 'Sound mode requested, loading StormLib...' );
   LoadStorm;
   iMPQ := aConfig.Configure( 'mpq', 'DIABDAT.MPQ' );
-  if not SFileOpenArchive( PChar( iMPQ ), 0, STREAM_FLAG_READ_ONLY, @FMPQHandle ) then
-    Log( 'Failed to open MPQ!' );
+  iMPQPath := TStormPath( iMPQ );
+  if not SFileOpenArchive( PStormPath( iMPQPath ), 0, STREAM_FLAG_READ_ONLY, @FMPQHandle ) then
+    Log( LOGERROR, 'Failed to open MPQ "%s" (error %d)!', [ iMPQ, GetLastOSError ] );
   if iSound = 'DEFAULT' then iSound := 'FMOD';
   if iSound = 'FMOD' then
     FSound := TFMODSound.Create
@@ -64,6 +67,12 @@ begin
   FreeAndNil( FStreams );
   if FMPQHandle <> 0 then SFileCloseArchive( FMPQHandle );
   inherited Destroy;
+end;
+
+procedure TGameAudio.Update;
+begin
+  if FSound = nil then Exit;
+  FSound.Update;
 end;
 
 procedure TGameAudio.PlayMusic( const aID : AnsiString );
@@ -88,6 +97,7 @@ procedure TGameAudio.PlaySound( const aID : AnsiString; aSource, aListener : TCo
 const MAXDISTANCE = 15;
 var iStream   : TStream;
     iVolume   : Integer;
+    iDistance : Integer;
     iDelta    : Integer;
     iPan      : Integer;
 begin
@@ -102,11 +112,12 @@ begin
       then FSound.RegisterSample( iStream, iStream.Size, aID )
       else Exit;
   end;
-  iVolume := 32 + Round((MAXDISTANCE - Min(Distance(aListener,aSource) - 1,MAXDISTANCE) * 96) / MAXDISTANCE);
+  iDistance := Clamp( Distance( aListener, aSource ) - 1, 0, MAXDISTANCE );
+  iVolume := 32 + Round( ( ( MAXDISTANCE - iDistance ) * 96 ) / MAXDISTANCE );
   iDelta  := aSource.x - aListener.x;
   iPan    := Min( Abs( iDelta ) - 1, MAXDISTANCE) * Sgn( iDelta );
   iPan    := Round(((iPan + MAXDISTANCE) * 255) / ( 2 * MAXDISTANCE ) );
-  FSound.PlaySample(aID,Clamp(iVolume,0,255),Clamp(iPan,-127,128));
+  FSound.PlaySample(aID,iVolume,Clamp(iPan,0,255));
 end;
 
 procedure TGameAudio.PlaySound( const aID : AnsiString );
@@ -139,7 +150,7 @@ begin
   iResume := ( FLastMVolume = 0 );
   FLastMVolume := aVolume;
   FSound.SetMusicVolume(aVolume);
-  if iResume and (aVolume > 0) then FSound.PlayMusic( FLastMusic );
+  if iResume and (aVolume > 0) and ( FLastMusic <> '' ) then FSound.PlayMusic( FLastMusic );
 end;
 
 procedure TGameAudio.SetSoundVolume( aVolume : Byte );
@@ -199,8 +210,11 @@ end;
 
 function TGameAudio.ReadFromMPQ( const aFileName : AnsiString ) : TStream;
 var iHandle   : THandle;
+    iFileName : AnsiString;
 begin
-  if not SFileOpenFileEx( FMPQHandle, PChar(aFileName), 0, @iHandle ) then
+  // Game sound IDs use forward slashes; names inside the MPQ use backslashes.
+  iFileName := StringReplace( aFileName, '/', '\', [rfReplaceAll] );
+  if not SFileOpenFileEx( FMPQHandle, PChar( iFileName ), 0, @iHandle ) then
   begin
     Log('Sound file "'+aFileName+'" not found!');
     Exit( nil );
